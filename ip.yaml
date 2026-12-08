@@ -1,0 +1,54 @@
+name: efuse
+version: 0.1.0
+spec: '0.3'
+kind: ip
+lang: bsv
+identity:
+  slug: efuse-xirang-bsv
+  display_name: OTP Monotone eFuse Controller
+  summary: One-time programmable eFuse array enforcing monotone OR-only burning, irreversible per-word locks, and optional ECC.
+  category: security
+  subcategories:
+  - otp
+  - efuse
+  ip_family: efuse
+  integration_profile:
+  - apb4-slave
+  maturity: simulated
+contract:
+  version: 1
+  ctrl:
+    shape: flat
+    aw: 8
+    dw: 32
+params:
+  words:
+    type: int
+    default: 16
+    range:
+    - 8
+    - 32
+    desc: Number of 32-bit OTP eFuse words
+features:
+  ecc:
+    type: bool
+    default: true
+    desc: Compute and verify even-parity ECC syndrome byte per OTP word
+test:
+  extra:
+  - words: 32
+    ecc: true
+  - words: 8
+    ecc: false
+emit:
+- kind: bsv
+  package: Efuse
+  module: mkEfuse
+  config_type: EfuseCfg
+  interface: EfuseIfc
+  ctrl: regs
+- kind: verilog-flat
+  bus: apb4
+deps:
+  hwcore: ^0.1
+  amba: ^0.1

@@ -1,0 +1,46 @@
+ip: efuse
+contract: { aw: 8, dw: 32 }
+base: 0x10024000
+size: 0x100
+regs:
+  - name: addr
+    offset: 0x00
+    desc: Target eFuse word address
+    fields: [{ name: val, bits: "7:0", sw: rw, hw: r, reset: 0 }]
+  - name: wdata
+    offset: 0x04
+    desc: Bitmask to burn OR lock into target word
+    fields: [{ name: val, width: 32, sw: rw, hw: r, reset: 0 }]
+  - name: cmd
+    offset: 0x08
+    desc: OTP command (bit0 BURN, bit1 LOCK_WORD, bit2 READ)
+    fields: [{ name: val, width: 32, sw: w, hw: na, swmod: true, wrdata: true, reset: 0 }]
+  - name: sts
+    offset: 0x0C
+    desc: Controller status (bit0 DONE, bit1 LOCKED_ERR, bit2 RANGE_ERR)
+    fields: [{ name: val, width: 32, sw: r, hw: w, volatile: true }]
+  - name: rdata
+    offset: 0x10
+    desc: Read data from selected eFuse word
+    fields: [{ name: val, width: 32, sw: r, hw: w, volatile: true }]
+  - name: lock_mask
+    offset: 0x14
+    desc: Irreversible per-word write lock bitmap
+    fields: [{ name: val, width: 32, sw: r, hw: w, volatile: true }]
+  - name: ecc_val
+    offset: 0x18
+    desc: ECC parity nibble for selected word
+    feature: ecc
+    fields: [{ name: val, width: 32, sw: r, hw: w, volatile: true }]
+  - name: arch_id
+    offset: 0xF4
+    desc: Architecture identifier
+    fields: [{ name: val, width: 32, sw: r, hw: w, volatile: true }]
+  - name: cap
+    offset: 0xF8
+    desc: Hardware capability mask
+    fields: [{ name: val, width: 32, sw: r, hw: w, volatile: true }]
+  - name: version
+    offset: 0xFC
+    desc: IP version identifier
+    fields: [{ name: val, width: 32, sw: r, hw: w, volatile: true }]
