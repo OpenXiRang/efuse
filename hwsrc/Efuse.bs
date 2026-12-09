@@ -1,0 +1,103 @@
+package Efuse(
+  EfuseCfg(..),
+  EfuseIfc(..),
+  mkEfuse
+) where
+
+import qualified Vector
+import ConfigReg
+import RegIf
+import EfuseRegs
+
+struct EfuseCfg =
+  ecc :: Bool
+
+interface (EfuseIfc :: # -> # -> # -> *) aw dw words =
+  regs :: RegIf aw dw
+
+data FuseOp = OpBurn | OpLock | OpRead | OpNone
+  deriving (Eq)
+
+decodeOp :: Bit 8 -> FuseOp
+decodeOp op =
+  if op[0:0] == 1 then OpBurn
+  else if op[1:1] == 1 then OpLock
+  else if op[2:2] == 1 then OpRead
+  else OpNone
+
+nibbleParity :: Bit 32 -> Bit 4
+nibbleParity v = reduceXor v[31:24] ++ reduceXor v[23:16] ++ reduceXor v[15:8] ++ reduceXor v[7:0]
+
+mkCRegPair :: (IsModule m c, Bits a sa) => a -> m (Reg a, Reg a)
+mkCRegPair v = do
+  arr :: Array (Reg a) <- mkCReg 2 v
+  return (primSelectFn noPosition arr 0, primSelectFn noPosition arr 1)
+
+mkEfuse :: (IsModule m c, Mul (TDiv dw 8) 8 dw, Add _a 8 aw, Add _w0 8 dw, Add _w1 32 dw, Add _idx (TLog words) 32) =>
+           EfuseCfg -> m (EfuseIfc aw dw words)
+mkEfuse cfg =
+  module
+    r :: EfuseRegsIfc aw dw <- liftModule (mkEfuseRegs (EfuseRegsCfg { ecc = cfg.ecc }))
+
+    let nWords :: Integer = valueOf words
+        nw16   :: Bit 16 = fromInteger nWords
+
+    fuse   :: Vector.Vector words (Reg (Bit 32)) <- Vector.replicateM (mkConfigReg 0)
+    lockR  :: Reg (Bit 32) <- mkConfigReg 0
+    stsR   :: Reg (Bit 32) <- mkConfigReg 0
+    rdataR :: Reg (Bit 32) <- mkConfigReg 0
+
+    (cmdP0, cmdP1)   <- mkCRegPair False
+    (cmdOp0, cmdOp1) <- mkCRegPair (0 :: Bit 8)
+
+    let addr32    :: Bit 32 = zeroExtend r.addr
+        curIdx    :: Bit (TLog words) = truncate addr32
+        addrValid :: Bool = addr32 < fromInteger nWords
+        curFuse   :: Bit 32 = readReg (Vector.select fuse curIdx)
+        eccLive   :: Bit 4 = if cfg.ecc && addrValid then nibbleParity curFuse else 0
+
+    rules
+      {-# ASSERT fire when enabled #-}
+      {-# ASSERT no implicit conditions #-}
+      "drive_regs": when True ==> action
+        r.arch_id_in 0x0600005A
+        r.cap_in ((0 :: Bit 15) ++ pack cfg.ecc ++ nw16)
+        r.version_in 0x00010000
+        r.sts_in stsR
+        r.rdata_in rdataR
+        r.lock_mask_in lockR
+        r.ecc_val_in ((0 :: Bit 28) ++ eccLive)
+
+      "step_otp": when cmdP0 ==> action
+        cmdP0 := False
+        let op       :: Bit 8  = cmdOp0
+            lBit     :: Bit 5  = truncate r.addr
+            lMask    :: Bit 32 = (1 :: Bit 32) << lBit
+            isLocked :: Bool   = (lockR & lMask) /= 0
+        if not addrValid then
+          stsR := 0x00000005
+        else case decodeOp op of
+          OpBurn ->
+            if isLocked then
+              stsR := 0x00000003
+            else action
+              let nextVal :: Bit 32 = curFuse | r.wdata
+              (Vector.select fuse curIdx) := nextVal
+              rdataR := nextVal
+              stsR   := 0x00000001
+          OpLock -> action
+            lockR := lockR | lMask
+            stsR  := 0x00000001
+          OpRead -> action
+            rdataR := curFuse
+            stsR   := 0x00000001
+          OpNone -> noAction
+
+      "catch_sw": when True ==> action
+        if r.cmd_wr then action
+          cmdP1  := True
+          cmdOp1 := truncate r.cmd_wr_val
+        else noAction
+
+    interface
+      regs = r.regs
